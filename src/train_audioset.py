@@ -5,7 +5,7 @@ from __future__ import annotations
 import argparse
 import os
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, Union
 
 import torch
 
@@ -23,6 +23,8 @@ from src.models.sashimi_module import (
     SashimiBackboneConfig,
     SashimiLightningModule,
 )
+
+DeviceSetting = Union[int, str, list[int]]
 
 
 def _load_config(path: Path) -> Dict[str, Any]:
@@ -79,7 +81,59 @@ def _setup_logger(logging_cfg: Dict[str, Any]) -> Optional[WandbLogger]:
     return logger
 
 
-def main(config_path: Path, resume_from: Optional[str], fast_dev_run: bool) -> None:
+def _apply_hardware_overrides(
+    trainer_cfg: Dict[str, Any],
+    accelerator_override: Optional[str],
+    devices_override: Optional[DeviceSetting],
+) -> Dict[str, Any]:
+    cfg = dict(trainer_cfg)
+
+    if accelerator_override:
+        cfg["accelerator"] = accelerator_override
+    else:
+        cfg.setdefault("accelerator", "auto")
+
+    if devices_override is not None:
+        cfg["devices"] = devices_override
+    else:
+        cfg.setdefault("devices", "auto")
+
+    accelerator = cfg.get("accelerator")
+    devices = cfg.get("devices")
+
+    if accelerator == "auto" and torch.cuda.is_available():
+        accelerator = "gpu"
+        cfg["accelerator"] = accelerator
+
+    if accelerator == "gpu":
+        if devices in (None, "auto"):
+            gpu_count = torch.cuda.device_count()
+            cfg["devices"] = gpu_count if gpu_count > 0 else 1
+    else:
+        if devices in (None, "auto"):
+            cfg["devices"] = 1
+
+    return cfg
+
+
+def _devices_cli_type(value: str) -> DeviceSetting:
+    text = value.strip().lower()
+    if text == "auto":
+        return "auto"
+    if text == "1":
+        return 1
+    raise argparse.ArgumentTypeError(
+        "Only 'auto' (use all visible GPUs) or '1' (single GPU) are supported."
+    )
+
+
+def main(
+    config_path: Path,
+    resume_from: Optional[str],
+    fast_dev_run: bool,
+    accelerator: Optional[str] = None,
+    devices: Optional[DeviceSetting] = None,
+) -> None:
     config = _load_config(config_path)
     pl.seed_everything(config.get("seed", 42), workers=True)
 
@@ -104,7 +158,11 @@ def main(config_path: Path, resume_from: Optional[str], fast_dev_run: bool) -> N
         )
     callbacks.append(LearningRateMonitor(logging_interval="step"))
 
-    trainer_cfg = dict(config.get("trainer", {}))
+    trainer_cfg = _apply_hardware_overrides(
+        config.get("trainer", {}),
+        accelerator_override=accelerator,
+        devices_override=devices,
+    )
     trainer_cfg.update(
         {
             "logger": logger,
@@ -139,7 +197,25 @@ if __name__ == "__main__":
         action="store_true",
         help="Run a single batch of train/val for debugging.",
     )
+    parser.add_argument(
+        "--accelerator",
+        type=str,
+        default=None,
+        help="Override the trainer accelerator (e.g., 'gpu', 'cpu', 'auto').",
+    )
+    parser.add_argument(
+        "--devices",
+        type=_devices_cli_type,
+        default=None,
+        help="Set to 'auto' (default, use every local GPU) or '1' for single-GPU runs.",
+    )
     args = parser.parse_args()
-    main(args.config, args.resume_from, args.fast_dev_run)
+    main(
+        args.config,
+        args.resume_from,
+        args.fast_dev_run,
+        accelerator=args.accelerator,
+        devices=args.devices,
+    )
 
 

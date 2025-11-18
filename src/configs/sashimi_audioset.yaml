@@ -32,7 +32,7 @@ optimizer:
 trainer:
   max_epochs: 100
   accelerator: auto
-  devices: 1
+  devices: auto  # uses all visible GPUs on the current node
   gradient_clip_val: 1.0
   precision: '16-mixed'
   accumulate_grad_batches: 1
