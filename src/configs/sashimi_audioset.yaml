@@ -1,0 +1,56 @@
+seed: 42
+
+dataset:
+  split: balanced  # balanced | unbalanced | full
+  batch_size: 8
+  num_workers: 4
+  pin_memory: true
+  prefetch_factor: 2
+  sample_rate: 16000
+  sample_len: 160000
+  bits: 8
+  quantization: mu-law
+  cache_dir: null
+
+model:
+  vocab_size: 256
+  label_smoothing: 0.0
+  backbone:
+    d_model: 64
+    n_layers: 8
+    pool: [4, 4]
+    expand: 2
+    ff: 2
+    dropout: 0.0
+    bidirectional: false
+    unet: false
+
+optimizer:
+  lr: 0.004
+  weight_decay: 0
+
+trainer:
+  max_epochs: 100
+  accelerator: auto
+  devices: 1
+  gradient_clip_val: 1.0
+  precision: '16-mixed'
+  accumulate_grad_batches: 1
+  log_every_n_steps: 50
+
+logging:
+  wandb:
+    project: audioset-sashimi
+    entity: null
+    run_name: sashimi_audioset
+    tags: ["audioset", "sashimi"]
+    mode: online  # online | offline | disabled
+
+checkpoint:
+  dirpath: checkpoints
+  monitor: val/loss
+  mode: min
+  save_top_k: 3
+  save_last: true
+
+
